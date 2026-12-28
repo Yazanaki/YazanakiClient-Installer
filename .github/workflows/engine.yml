@@ -86,11 +86,13 @@ jobs:
       - name: Its tools
         working-directory: horizon
         run: |
-          cargo build --release --locked -p horizon-ctl --bin horizon-ctl -p horizon-prepare --bin horizon-prepare -p horizon-server --bin horizon-server
+          cargo build --release --locked -p horizon-ctl --bin horizon-ctl -p horizon-prepare --bin horizon-prepare
           RUSTFLAGS= cargo run --locked -p cargo-horizon-mod -- wasm-std "$BIN/horizon-wasm-std.wasm"
       - name: Package
         working-directory: horizon
         run: |
+          # The packager wants the dedicated server too. We ship none, and it takes half an hour to build.
+          echo none > "$BIN/horizon-server${{ matrix.exe }}"
           cargo run --locked -p xtask -- package "$BIN/horizon-client${{ matrix.exe }}" "dist/${{ matrix.dir }}"
           cp ../ours/engine/README.md "dist/${{ matrix.dir }}/README.md"
           rm "dist/${{ matrix.dir }}/PLAY.txt" "dist/${{ matrix.dir }}/horizon-server${{ matrix.exe }}"
