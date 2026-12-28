@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yazanaki <yazanaki@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 19:18:33 +0000
-Subject: [PATCH 2/2] Use the Yazanaki Client name and icon
+Subject: [PATCH 2/5] Use the Yazanaki Client name and icon
 
 This is a modified Horizon: its window and program carry the name and icon of
 the client it ships with.

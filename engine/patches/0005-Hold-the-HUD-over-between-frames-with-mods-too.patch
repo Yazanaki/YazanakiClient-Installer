@@ -1,0 +1,290 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yazanaki <yazanaki@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 20:06:36 +0000
+Subject: [PATCH 5/5] Hold the HUD over between frames with mods, too
+
+Any mod that drew on the HUD made Horizon work out all of it in every frame.
+Now the whole HUD, mod layers included, is rebuilt at most 60 times a second,
+and gui_render_post is asked in every frame, for what follows the camera.
+---
+ crates/horizon-client-render/src/hud.rs       | 43 ++++++++++++
+ .../src/hud/coverage_tests.rs                 | 15 ++++
+ crates/horizon-client/src/game.rs             |  5 +-
+ .../src/game/interface/hud_throttle.rs        | 68 ++++++++-----------
+ 4 files changed, 89 insertions(+), 42 deletions(-)
+
+diff --git a/crates/horizon-client-render/src/hud.rs b/crates/horizon-client-render/src/hud.rs
+index afe31273..13241469 100644
+--- a/crates/horizon-client-render/src/hud.rs
++++ b/crates/horizon-client-render/src/hud.rs
+@@ -2478,6 +2478,27 @@ impl HudGlyphScratch {
+     }
+ }
+ 
++/// What a [`HudBatch`] held at some point ([`HudBatch::mark`]).
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct HudMark {
++    vertices: usize,
++    blends: usize,
++    pictures: usize,
++    inline_profiles: usize,
++    next_scene_pass: u32,
++}
++
++impl HudMark {
++    /// An empty batch's.
++    pub const EMPTY: Self = Self {
++        vertices: 0,
++        blends: 0,
++        pictures: 0,
++        inline_profiles: 0,
++        next_scene_pass: 0,
++    };
++}
++
+ /// One frame of overlay geometry in GUI pixels.
+ pub struct HudBatch {
+     pub pictures: Vec<Arc<pictures::Picture>>,
+@@ -2837,6 +2858,28 @@ impl HudBatch {
+         self.pictures.append(&mut other.pictures);
+         self.inline_profiles.append(&mut other.inline_profiles);
+     }
++    /// How much this batch holds, for [`Self::rewind`].
++    pub fn mark(&self) -> HudMark {
++        HudMark {
++            vertices: self.vertices.len(),
++            blends: self.blends.len(),
++            pictures: self.pictures.len(),
++            inline_profiles: self.inline_profiles.len(),
++            next_scene_pass: self.next_scene_pass,
++        }
++    }
++    /// Takes back all that was drawn after `mark`.
++    pub fn rewind(&mut self, mark: HudMark) {
++        self.vertices.truncate(mark.vertices);
++        self.blends.truncate(mark.blends);
++        // Drawing on may have made the last run longer (`blend_range`).
++        if let Some((run, _)) = self.blends.last_mut() {
++            run.end = run.end.min(mark.vertices as u32);
++        }
++        self.pictures.truncate(mark.pictures);
++        self.inline_profiles.truncate(mark.inline_profiles);
++        self.next_scene_pass = mark.next_scene_pass;
++    }
+     /// Takes back the geometry in `vertices`: what follows moves down, with its blends.
+     pub fn remove(&mut self, vertices: std::ops::Range<usize>) {
+         let (start, end) = (vertices.start as u32, vertices.end as u32);
+diff --git a/crates/horizon-client-render/src/hud/coverage_tests.rs b/crates/horizon-client-render/src/hud/coverage_tests.rs
+index e084001a..d4e148cd 100644
+--- a/crates/horizon-client-render/src/hud/coverage_tests.rs
++++ b/crates/horizon-client-render/src/hud/coverage_tests.rs
+@@ -1532,3 +1532,18 @@ fn installing_a_hud_atlas_enables_its_pack_core_gui_shaders() {
+     assert!(gpu.hud.pack_text.is_some());
+     assert!(gpu.hud.font_pages().is_some());
+ }
++
++#[test]
++fn a_rewound_batch_holds_what_it_held_at_the_mark() {
++    let mut batch = HudBatch::scratch([4, 2]);
++    quad(&mut batch, Blend::Additive, u32::MAX, 0.0, 0.0);
++    let mark = batch.mark();
++    let kept = batch.blends.clone();
++    // The first run grows, the second is new.
++    quad(&mut batch, Blend::Additive, u32::MAX, 0.0, 0.0);
++    quad(&mut batch, Blend::Invert, u32::MAX, 0.0, 0.0);
++    assert_ne!(batch.blends, kept);
++    batch.rewind(mark);
++    assert_eq!(batch.blends, kept);
++    assert!(batch.mark() == mark);
++}
+diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
+index 7014efd9..5550d843 100644
+--- a/crates/horizon-client/src/game.rs
++++ b/crates/horizon-client/src/game.rs
+@@ -10292,6 +10292,8 @@ impl Game<'_> {
+         let transient_overlay = reload.is_some() || self.reload_overlay_draw.is_some();
+         // Past a few hundred fps the HUD is the same batch frame after frame.
+         if !transient_overlay && self.reuse_hud(&mut hud, size) {
++            self.native_gui_render_post(&mut hud, self.ui.hide_gui, self.focused);
++            self.resolve_inline_profiles(&hud.inline_profiles);
+             return hud;
+         }
+         self.screen_state.build.clear_drawn_widgets();
+@@ -10301,6 +10303,7 @@ impl Game<'_> {
+             self.screen_state.build.clear_drawn_widgets();
+         }
+         self.flush_ime(&mut hud);
++        let kept = hud.mark();
+         self.native_gui_render_post(&mut hud, self.ui.hide_gui, self.focused);
+         // A mod hiding the reload overlay drew over this frame in
+         // `reload_overlay`; its vertices ride on top of the HUD and screen.
+@@ -10311,7 +10314,7 @@ impl Game<'_> {
+         if let Some((frame, style, logo)) = reload {
+             frame.draw(&mut hud, &self.gui.atlas, &style, &logo);
+         }
+-        self.hud_built(&hud, size, !transient_overlay);
++        self.hud_built(kept, size, !transient_overlay);
+         hud
+     }
+ 
+diff --git a/crates/horizon-client/src/game/interface/hud_throttle.rs b/crates/horizon-client/src/game/interface/hud_throttle.rs
+index 62525364..5395206d 100644
+--- a/crates/horizon-client/src/game/interface/hud_throttle.rs
++++ b/crates/horizon-client/src/game/interface/hud_throttle.rs
+@@ -1,29 +1,27 @@
+-//! Rebuilding the HUD at most 120 times a second: at 2000 fps the HUD is laid out and painted
++//! Rebuilding the HUD at most 60 times a second: at 2000 fps the HUD is laid out and painted
+ //! again every half millisecond, with the CPU caches cold from the world render in between, and
+ //! the batch it makes is the same each time.
+ use super::{Game, Screen};
+-use horizon_client::hud::HudBatch;
++use horizon_client::hud::{HudBatch, HudMark};
+ use std::time::{Duration, Instant};
+ 
+ /// The longest a HUD batch stands in for a fresh one.
+-const REBUILD_INTERVAL: Duration = Duration::from_micros(8_333);
++const REBUILD_INTERVAL: Duration = Duration::from_micros(16_667);
+ 
+ /// What a built batch held, to tell it from one a frame has since changed.
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ struct BatchKey {
+     font_epoch: u64,
+     size: [u32; 2],
+-    vertices: usize,
+-    blends: usize,
++    kept: HudMark,
+ }
+ 
+ impl BatchKey {
+-    fn new(size: [u32; 2], held: &HudBatch, font_epoch: u64) -> Self {
++    fn new(size: [u32; 2], kept: HudMark, font_epoch: u64) -> Self {
+         Self {
+             font_epoch,
+             size,
+-            vertices: held.vertices.len(),
+-            blends: held.blends.len(),
++            kept,
+         }
+     }
+ }
+@@ -41,7 +39,7 @@ pub(super) struct HudThrottle {
+ impl HudThrottle {
+     /// Whether the previous batch may stand in for this frame's. Called once a
+     /// frame. A frame reuses it only when the next frame would still come in time to rebuild: a
+-    /// display running at 144 fps or less rebuilds every frame, as before, and a HUD is never
++    /// display running at 120 fps or less rebuilds every frame, as before, and a HUD is never
+     /// more than one interval old.
+     fn may_reuse(&mut self, now: Instant, held: BatchKey) -> bool {
+         let frame = self
+@@ -69,7 +67,11 @@ impl Game<'_> {
+     /// `hud` is the batch of the last frame. Reuses it when the frame may, leaving only what
+     /// this frame adds (the patches below it are drained again).
+     pub(super) fn reuse_hud(&mut self, hud: &mut HudBatch, size: [u32; 2]) -> bool {
+-        let key = BatchKey::new(size, hud, self.gui.atlas.font.epoch());
++        // What `gui_render_post` drew belongs to the last frame.
++        if let Some((_, built)) = self.hud_throttle.built {
++            hud.rewind(built.kept);
++        }
++        let key = BatchKey::new(size, hud.mark(), self.gui.atlas.font.epoch());
+         let reuse = self.hud_throttle.may_reuse(Instant::now(), key) && self.hud_reusable();
+         if reuse {
+             // The geometry can wait, but the clock's delta is replaced every frame.
+@@ -80,15 +82,16 @@ impl Game<'_> {
+         reuse
+     }
+ 
+-    /// Records that `hud` was just built.
+-    pub(super) fn hud_built(&mut self, hud: &HudBatch, size: [u32; 2], cacheable: bool) {
++    /// Records that a HUD was just built, up to `kept`.
++    pub(super) fn hud_built(&mut self, kept: HudMark, size: [u32; 2], cacheable: bool) {
+         let key = (cacheable && self.hud_reusable())
+-            .then(|| BatchKey::new(size, hud, self.gui.atlas.font.epoch()));
++            .then(|| BatchKey::new(size, kept, self.gui.atlas.font.epoch()));
+         self.hud_throttle.record(key);
+     }
+ 
+     /// Whether the HUD may be held over: playing in a world with nothing in front of it, no
+-    /// capture taking its frames, and no mod drawing into it each frame.
++    /// capture taking its frames. A mod's layers and hooks are held over with the rest;
++    /// `gui_render_post` is the one it is asked in every frame.
+     pub(in crate::game) fn hud_reusable(&self) -> bool {
+         use mod_api::{__private::listened, HookId};
+         self.screen == Screen::Playing
+@@ -106,24 +109,8 @@ impl Game<'_> {
+             && self.sign_edit.is_none()
+             && self.screenshot_sequence.is_none()
+             && self.export.is_none()
+-            && !horizon_client::gui_layers::order().has_mod_layers()
+             // `camera_overlay_pre` is asked about the spyglass every frame it is drawn.
+             && !(listened(HookId::CameraOverlayPre) && self.scoping())
+-            && ![
+-                HookId::GuiLayerPre,
+-                HookId::GuiLayerDraw,
+-                HookId::GuiLayerPost,
+-                HookId::GuiRenderPost,
+-                HookId::RenderGuiPre,
+-                HookId::RenderGuiPost,
+-                HookId::HealthHud,
+-                HookId::HeartBlink,
+-                HookId::HotbarAttackIndicatorProgress,
+-            ]
+-            .into_iter()
+-            .any(listened)
+-            // Item-scoped subscriptions are dispatched through a separate table.
+-            && self.item_draw_is_steady()
+     }
+ }
+ 
+@@ -134,8 +121,7 @@ mod tests {
+     const HELD: BatchKey = BatchKey {
+         size: [4, 4],
+         font_epoch: 7,
+-        vertices: 12,
+-        blends: 1,
++        kept: HudMark::EMPTY,
+     };
+ 
+     /// A throttle that built at `start`, then was asked for frames `frame` apart for a second:
+@@ -161,16 +147,16 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn two_thousand_fps_rebuilds_the_hud_about_120_times_a_second() {
++    fn two_thousand_fps_rebuilds_the_hud_about_60_times_a_second() {
+         let (rebuilds, oldest) = run(Duration::from_micros(500));
+-        assert!((110..=130).contains(&rebuilds), "{rebuilds} rebuilds");
+-        assert!(oldest <= Duration::from_micros(8_400), "{oldest:?} old");
++        assert!((55..=65).contains(&rebuilds), "{rebuilds} rebuilds");
++        assert!(oldest <= Duration::from_micros(16_800), "{oldest:?} old");
+     }
+ 
+     #[test]
+-    fn a_144_fps_display_rebuilds_the_hud_every_frame() {
+-        let (rebuilds, _) = run(Duration::from_micros(6_944));
+-        assert_eq!(rebuilds, 1_000_000_usize.div_ceil(6_944));
++    fn a_72_fps_display_rebuilds_the_hud_every_frame() {
++        let (rebuilds, _) = run(Duration::from_micros(13_889));
++        assert_eq!(rebuilds, 1_000_000_usize.div_ceil(13_889));
+     }
+ 
+     #[test]
+@@ -218,13 +204,13 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn a_slow_build_does_not_shift_the_144_fps_boundary() {
++    fn a_slow_build_does_not_shift_the_72_fps_boundary() {
+         let finished = Instant::now();
+-        let requested = finished - Duration::from_micros(6_000);
++        let requested = finished - Duration::from_micros(12_000);
+         let mut throttle = HudThrottle::default();
+         throttle.frame_ended(true);
+         throttle.may_reuse(requested, HELD);
+         throttle.record(Some(HELD));
+-        assert!(!throttle.may_reuse(finished + Duration::from_micros(944), HELD));
++        assert!(!throttle.may_reuse(finished + Duration::from_micros(1_889), HELD));
+     }
+ }
+-- 
+2.43.0
+

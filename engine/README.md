@@ -14,6 +14,11 @@ What is different:
   parts): no cosmetics, emotes, logos, Horizon settings pages, Play with
   Friends, Discord presence or player count ping.
 - Calls into mods no longer wake a helper thread each time, which cost FPS.
+- The HUD is kept between frames with mods installed too, and drawn anew at most
+  60 times a second. Mods' `gui_render_post` still runs in every frame.
+- A mod is stopped after one second in a call instead of 100 ms.
+- Auto reconnect, the old crouch pose and the light of burning arrows work in
+  this build, for the Yazanaki menu to switch.
 - The window and the program carry the Yazanaki Client's name and icon.
 
 ## Build it

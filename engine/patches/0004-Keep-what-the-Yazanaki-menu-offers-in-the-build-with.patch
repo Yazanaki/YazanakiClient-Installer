@@ -1,0 +1,121 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yazanaki <yazanaki@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:22:49 +0000
+Subject: [PATCH 4/5] Keep what the Yazanaki menu offers in the build without
+ extras
+
+Auto-reconnect, the legacy crouch pose and light from burning arrows stay, and
+Options has the button that the Yazanaki mod names and opens.
+---
+ crates/horizon-client-render/src/options_ui/draw.rs       | 2 +-
+ crates/horizon-client-render/src/options_ui/layout.rs     | 8 ++++----
+ .../horizon-client/src/game/interface/dynamic_lights.rs   | 3 ---
+ crates/horizon-client/src/game/interface/fov.rs           | 2 +-
+ crates/horizon-client/src/game/interface/player_hooks.rs  | 4 +---
+ 5 files changed, 7 insertions(+), 12 deletions(-)
+
+diff --git a/crates/horizon-client-render/src/options_ui/draw.rs b/crates/horizon-client-render/src/options_ui/draw.rs
+index d7630787..038d4296 100644
+--- a/crates/horizon-client-render/src/options_ui/draw.rs
++++ b/crates/horizon-client-render/src/options_ui/draw.rs
+@@ -23,7 +23,7 @@ fn button_id(page: Page, act: &Act) -> Option<&'static str> {
+             Page::Credits => "credits-attribution",
+             _ => return None,
+         }),
+-        (Page::Main, Act::None) if !horizon_extras() => Some("telemetry-data"),
++        (Page::Main, Act::None) if !horizon_extras() => Some("yazanaki-mods"),
+         _ => None,
+     }
+ }
+diff --git a/crates/horizon-client-render/src/options_ui/layout.rs b/crates/horizon-client-render/src/options_ui/layout.rs
+index 8f6fcf70..baeabfc4 100644
+--- a/crates/horizon-client-render/src/options_ui/layout.rs
++++ b/crates/horizon-client-render/src/options_ui/layout.rs
+@@ -156,8 +156,8 @@ impl OptionsUi {
+                     ("horizon.pages.open.mods", Some(Page::Mods)),
+                     ("options.credits_and_attribution", Some(Page::Credits)),
+                 ];
+-                // horizon-extras: without it, vanilla's last row instead of Horizon Settings and
+-                // Mods: Telemetry Data (greyed: nothing is sent) and Credits & Attribution.
++                // horizon-extras: without it, the Yazanaki menu's button, which the Yazanaki mod
++                // names and opens, instead of Horizon Settings and Mods.
+                 let plain;
+                 let entries: &[_] = if horizon_extras() {
+                     &entries
+@@ -165,7 +165,7 @@ impl OptionsUi {
+                     plain = [
+                         &entries[..entries.len() - 3],
+                         &[
+-                            ("options.telemetry", None),
++                            ("horizon.pages.open.horizon_settings", None),
+                             ("options.credits_and_attribution", Some(Page::Credits)),
+                         ],
+                     ]
+@@ -178,7 +178,7 @@ impl OptionsUi {
+                     let x = cx - 158.0 + 4.0 + (i % 2) as f32 * 158.0;
+                     let y = gy + (i / 2) as f32 * 24.0;
+                     let b = button(x, y, 150.0, tr(key), page.map_or(Act::None, Act::Push));
+-                    out.push(if page.is_some() { b } else { inactive(b) });
++                    out.push(b);
+                 }
+                 out.push(done(h - 27.0));
+                 top = 0.0;
+diff --git a/crates/horizon-client/src/game/interface/dynamic_lights.rs b/crates/horizon-client/src/game/interface/dynamic_lights.rs
+index dd8ad504..1132867e 100644
+--- a/crates/horizon-client/src/game/interface/dynamic_lights.rs
++++ b/crates/horizon-client/src/game/interface/dynamic_lights.rs
+@@ -103,7 +103,6 @@ impl Game<'_> {
+                 ))
+             });
+             let sources = player.into_iter().chain(mobs).chain(dropped);
+-            #[cfg(feature = "horizon-extras")]
+             let sources = sources.chain(
+                 self.creatures
+                     .projectiles
+@@ -131,7 +130,6 @@ impl Game<'_> {
+ }
+ 
+ // ArrowState carries both local fire ticks and the server's synchronized fire flag.
+-#[cfg(feature = "horizon-extras")]
+ fn burning_arrow(p: &horizon_client::projectiles::Projectile, alpha: f64) -> Option<Source> {
+     if !p.is_arrow() || !p.arrow.as_ref()?.on_fire() {
+         return None;
+@@ -143,7 +141,6 @@ fn burning_arrow(p: &horizon_client::projectiles::Projectile, alpha: f64) -> Opt
+     })
+ }
+ 
+-#[cfg(feature = "horizon-extras")]
+ #[test]
+ fn burning_arrows_light_the_interpolated_position_until_extinguished() {
+     use horizon_client::projectiles::{Projectile, ProjectileKind};
+diff --git a/crates/horizon-client/src/game/interface/fov.rs b/crates/horizon-client/src/game/interface/fov.rs
+index b2f9ef71..cb0d3386 100644
+--- a/crates/horizon-client/src/game/interface/fov.rs
++++ b/crates/horizon-client/src/game/interface/fov.rs
+@@ -166,7 +166,7 @@ impl Game<'_> {
+         let snap_eye_height =
+             cfg!(feature = "horizon-extras") && self.settings.extras.pvp.tweaks.sneak_snap;
+         horizon_client::mobs::anim::set_legacy_crouch_pose(
+-            cfg!(feature = "horizon-extras") && self.settings.extras.pvp.tweaks.legacy_crouch_pose,
++            self.settings.extras.pvp.tweaks.legacy_crouch_pose,
+         );
+         // A server's spectator camera on another entity: its eye height,
+         // and its own field-of-view modifier when it is a player (vanilla's
+diff --git a/crates/horizon-client/src/game/interface/player_hooks.rs b/crates/horizon-client/src/game/interface/player_hooks.rs
+index bc43282d..cb855bf8 100644
+--- a/crates/horizon-client/src/game/interface/player_hooks.rs
++++ b/crates/horizon-client/src/game/interface/player_hooks.rs
+@@ -31,9 +31,7 @@ pub(crate) fn register() {
+     if let Err(e) = horizon_hooks::actions::register(FULLBRIGHT) {
+         log::error!("Fullbright key: its mapping came too late: {e}");
+     }
+-    if cfg!(feature = "horizon-extras")
+-        && let Err(e) = horizon_hooks::register(&horizon_client::reconnect::HOOKS)
+-    {
++    if let Err(e) = horizon_hooks::register(&horizon_client::reconnect::HOOKS) {
+         log::error!("Auto-reconnect: its hooks came too late: {e}");
+     }
+ }
+-- 
+2.43.0
+

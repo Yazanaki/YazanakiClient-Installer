@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yazanaki <yazanaki@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:22:49 +0000
+Subject: [PATCH 3/5] Give mod calls a second instead of 100 ms
+
+The Yazanaki mod is the client itself: a slow call may stutter, but must not
+stop it for the rest of the session.
+---
+ crates/horizon-mod-wasm/src/runtime.rs       | 3 ++-
+ crates/horizon-mod-wasm/src/runtime_tests.rs | 2 +-
+ 2 files changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/crates/horizon-mod-wasm/src/runtime.rs b/crates/horizon-mod-wasm/src/runtime.rs
+index a173673d..fad7776d 100644
+--- a/crates/horizon-mod-wasm/src/runtime.rs
++++ b/crates/horizon-mod-wasm/src/runtime.rs
+@@ -1655,7 +1655,8 @@ impl WasmMod {
+                     horizon_mod_runtime::MAX_GUEST_CALL_BUDGET_MILLIS
+                 } else {
+                     match CALL_BUDGET.load(Ordering::Relaxed) {
+-                        0 => 100,
++                        // Our mod is the client itself: a slow call may stutter, but must not stop it.
++                        0 => 1_000,
+                         budget => budget,
+                     }
+                 };
+diff --git a/crates/horizon-mod-wasm/src/runtime_tests.rs b/crates/horizon-mod-wasm/src/runtime_tests.rs
+index 1560f6fc..a9b61744 100644
+--- a/crates/horizon-mod-wasm/src/runtime_tests.rs
++++ b/crates/horizon-mod-wasm/src/runtime_tests.rs
+@@ -1111,7 +1111,7 @@ fn nested_load_calls_do_not_extend_the_outer_deadline() {
+                     cpu_start,
+                     Some(start)
+                         if thread_cpu()
+-                            .is_some_and(|now| now.saturating_sub(start) >= Duration::from_millis(150))
++                            .is_some_and(|now| now.saturating_sub(start) >= Duration::from_millis(1_050))
+                 );
+                 if exhausted {
+                     break;
+-- 
+2.43.0
+
