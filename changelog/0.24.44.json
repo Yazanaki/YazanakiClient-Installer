@@ -1,0 +1,56 @@
+{
+  "version": "0.24.44",
+  "date": "2026-12-26",
+  "summary": "Horizon: the Locker, more FPS with the HUD on, movable HUD mods, Memory Usage and particle sizes.",
+  "changes": [
+    {
+      "type": "yazanaki",
+      "title": "Horizon fixes",
+      "points": [
+        "The HUD mods take far less time per frame, so you get more FPS with them on.",
+        "HUD mods can be dragged around again in the Right Shift screen.",
+        "The Yazanaki logo is sharp on the title screen and in the Right Shift screen.",
+        "The Yazanaki backdrop and logo show while Horizon is still loading.",
+        "Entity and Particle Culling keep working with the Yazanaki textures, Fullbright and most resource packs on. Culling with packs in the Settings tab turns that off for your packs.",
+        "The account changer is back at the top right of the title screen. Picking an account restarts the game signed in as it.",
+        "Quit Game and the other title screen buttons work again after you go back from Multiplayer or Singleplayer.",
+        "Fixed Yazanaki being shut off until a restart when a rare letter or the full map came up."
+      ]
+    },
+    {
+      "type": "cosmetics",
+      "title": "Cosmetics in Horizon",
+      "points": [
+        "The Locker: pick and wear your cloaks, hats, wings and back items in the game. Open it with the shirt button in the Right Shift screen, or set a key for it.",
+        "The Yazanaki emblem in the Tab List next to everyone who plays with the client.",
+        "Cloaks, hats, wings and back items hide while a player is invisible. A worn elytra stays, in the look of the cloak.",
+        "Elytra take the look of your cloak, emblem included. Turn it off with Show cloaks on elytra in the Cosmetics mod."
+      ]
+    },
+    {
+      "type": "yazanaki",
+      "title": "New in Horizon",
+      "points": [
+        "Memory Usage: how much memory the game is using.",
+        "Particles: a size for every particle, and one for all of them. Applies after a restart."
+      ]
+    }
+  ],
+  "previous": [
+    {
+      "version": "0.24.43",
+      "date": "2026-12-26",
+      "summary": "The Yazanaki Client can now be installed from the Microsoft Store.",
+      "changes": [
+        {
+          "type": "launcher",
+          "title": "Ready for the Microsoft Store",
+          "points": [
+            "A Store version of the launcher, so Windows no longer warns that the app is unsafe when you install it from there.",
+            "The Store keeps that version up to date, and the folder buttons open the right folders in it."
+          ]
+        }
+      ]
+    }
+  ]
+}
