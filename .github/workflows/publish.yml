@@ -1,7 +1,8 @@
 # Stages a new version of the Yazanaki Client.
 # The client's `npm run release` (or `npm run release:watch`) pushes a branch
 # release-<version> with Yazanaki-Client-Setup-<version>.exe and latest.yml
-# in installer/. This creates release v<version> with them
+# in installer/. This publishes the Horizon build it needs (engine/VERSION) if
+# that is still a draft, then creates release v<version> with them
 # attached, NOT marked Latest yet. Then it promotes the version to the track(s)
 # in the AUTO_PROMOTE repository variable (default "both": installed clients
 # update right away AND the download link gives it out, so the older releases
@@ -60,6 +61,12 @@ jobs:
             notes=true
           fi
           echo "notes=$notes" >> "$GITHUB_OUTPUT"
+      - name: Publish the Horizon build this version downloads
+        # engine.yml left it as a draft; released ones stay as they are.
+        run: |
+          tag="engine-$(cat engine/VERSION)"
+          draft=$(gh release view "$tag" --json isDraft --jq .isDraft) || { echo "::error::No release $tag: run the Horizon engine workflow first"; exit 1; }
+          [ "$draft" = false ] || gh release edit "$tag" --draft=false --latest=false --target main
       - name: Create release (not Latest)
         id: create
         env:
