@@ -1,0 +1,156 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yazanaki <yazanaki@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:18:11 +0000
+Subject: [PATCH 1/2] Keep the mod call ticker awake between calls
+
+Waking its thread for every hook call costs a system call and a thread switch,
+hundreds of times a frame. It now parks after 50 ms without a call.
+---
+ crates/horizon-mod-wasm/src/runtime.rs       | 50 ++++++++++----------
+ crates/horizon-mod-wasm/src/runtime_tests.rs | 22 +++++++++
+ 2 files changed, 48 insertions(+), 24 deletions(-)
+
+diff --git a/crates/horizon-mod-wasm/src/runtime.rs b/crates/horizon-mod-wasm/src/runtime.rs
+index bb960606..c88f21f1 100644
+--- a/crates/horizon-mod-wasm/src/runtime.rs
++++ b/crates/horizon-mod-wasm/src/runtime.rs
+@@ -268,12 +268,21 @@ struct EpochState {
+     stopped: bool,
+     engines: Vec<wasmtime::EngineWeak>,
+     active_calls: usize,
++    /// The ticker waits for a call without a deadline: the next one has to wake it.
++    parked: bool,
++    /// Whether a call began since the last tick, even one that is over again.
++    called: bool,
+     #[cfg(test)]
+     ticks: u64,
+ }
+ 
++/// How many ticks (1 ms each) without a call before the ticker parks. Waking it is a system call and
++/// a thread switch, and a frame makes hundreds of calls, so it stays up between them.
++const IDLE_TICKS: u32 = 50;
++
+ /// Shared epoch ticker for all Wasm engines: parks idle on a condvar while no guest call is
+-/// running, and ticks every 1 ms only while at least one [`EpochCallGuard`] is live.
++/// running, and ticks every 1 ms only while at least one [`EpochCallGuard`] is live. It parks
++/// [`IDLE_TICKS`] after the last call.
+ struct EpochTicker {
+     state: Mutex<EpochState>,
+     wake: Condvar,
+@@ -290,6 +299,8 @@ impl EpochTicker {
+                 stopped: false,
+                 engines: Vec::new(),
+                 active_calls: 0,
++                parked: false,
++                called: false,
+                 #[cfg(test)]
+                 ticks: 0,
+             }),
+@@ -312,39 +323,32 @@ impl EpochTicker {
+ 
+     fn run(&self) {
+         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
++        let mut idle = 0;
+         loop {
+-            while state.active_calls == 0 {
++            state.parked = idle >= IDLE_TICKS;
++            while state.parked && state.active_calls == 0 {
+                 #[cfg(test)]
+                 if state.stopped {
+                     return;
+                 }
+                 state = self.wake.wait(state).unwrap_or_else(|e| e.into_inner());
+             }
+-            let deadline = Instant::now() + Duration::from_millis(1);
+-            while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+-                #[cfg(test)]
+-                if state.stopped {
+-                    return;
+-                }
+-                if remaining.is_zero() {
+-                    break;
+-                }
+-                let (next, wait_result) = self
+-                    .wake
+-                    .wait_timeout(state, remaining)
+-                    .unwrap_or_else(|e| e.into_inner());
+-                state = next;
+-                if state.active_calls == 0 || wait_result.timed_out() {
+-                    break;
+-                }
+-            }
++            state.parked = false;
++            // Only a test's stop ends this early.
++            state = self
++                .wake
++                .wait_timeout(state, Duration::from_millis(1))
++                .unwrap_or_else(|e| e.into_inner())
++                .0;
+             #[cfg(test)]
+             if state.stopped {
+                 return;
+             }
++            idle = if std::mem::take(&mut state.called) { 0 } else { idle + 1 };
+             if state.active_calls == 0 {
+                 continue;
+             }
++            idle = 0;
+             state.engines.retain(|weak| {
+                 let Some(engine) = weak.upgrade() else {
+                     return false;
+@@ -362,7 +366,8 @@ impl EpochTicker {
+     fn enter(&self) -> EpochCallGuard<'_> {
+         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+         state.active_calls += 1;
+-        if state.active_calls == 1 {
++        state.called = true;
++        if state.parked {
+             self.wake.notify_one();
+         }
+         EpochCallGuard { ticker: self }
+@@ -389,9 +394,6 @@ impl Drop for EpochCallGuard<'_> {
+     fn drop(&mut self) {
+         let mut state = self.ticker.state.lock().unwrap_or_else(|e| e.into_inner());
+         state.active_calls -= 1;
+-        if state.active_calls == 0 {
+-            self.ticker.wake.notify_one();
+-        }
+     }
+ }
+ 
+diff --git a/crates/horizon-mod-wasm/src/runtime_tests.rs b/crates/horizon-mod-wasm/src/runtime_tests.rs
+index 80e05303..1560f6fc 100644
+--- a/crates/horizon-mod-wasm/src/runtime_tests.rs
++++ b/crates/horizon-mod-wasm/src/runtime_tests.rs
+@@ -2523,6 +2523,28 @@ fn epoch_ticker_parks_while_idle_and_interrupts_active_guest_calls() {
+     });
+ }
+ 
++/// A frame's many short calls: the ticker stays up between them, and parks once they stop.
++#[test]
++fn epoch_ticker_stays_up_between_short_calls() {
++    let ticker = Arc::new(EpochTicker::new());
++    let thread = std::thread::spawn({
++        let ticker = Arc::clone(&ticker);
++        move || ticker.run()
++    });
++    std::thread::sleep(Duration::from_millis(120));
++    assert!(ticker.state.lock().unwrap().parked);
++    drop(ticker.enter());
++    for _ in 0..100 {
++        std::thread::sleep(Duration::from_millis(2));
++        drop(ticker.enter());
++        assert!(!ticker.state.lock().unwrap().parked);
++    }
++    std::thread::sleep(Duration::from_millis(200));
++    assert!(ticker.state.lock().unwrap().parked);
++    ticker.stop();
++    thread.join().unwrap();
++}
++
+ #[test]
+ fn hook_budget_counts_cpu_time_not_wall_time() {
+     // A descheduled or sleeping hook: wall time far past the 100 ms budget,
+-- 
+2.43.0
+
