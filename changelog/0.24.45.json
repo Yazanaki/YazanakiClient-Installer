@@ -1,0 +1,19 @@
+{
+  "version": "0.24.45",
+  "date": "2026-12-28",
+  "summary": "Horizon instances run on our own build of Horizon: no Horizon cosmetics or logos, and less FPS lost to the mods.",
+  "changes": [
+    {
+      "type": "performance",
+      "title": "Our own Horizon",
+      "points": [
+        "Each time Horizon calls into the Yazanaki mods costs far less processor time.",
+        "The HUD is kept between frames instead of being worked out in every one of them.",
+        "Horizon's own cosmetics, emotes, logos, Mods and Settings pages and Play with Friends are gone.",
+        "Horizon no longer shuts the Yazanaki mods off when one of them takes a moment too long.",
+        "The first start after this update downloads and prepares Horizon again."
+      ]
+    }
+  ],
+  "previous": []
+}
