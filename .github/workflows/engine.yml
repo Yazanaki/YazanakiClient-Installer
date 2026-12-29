@@ -1,0 +1,147 @@
+# Builds the Horizon the Yazanaki Client starts (engine/README.md) and puts it
+# in a draft release engine-<engine/VERSION>. The client pins that release's
+# SHA-256, so a published engine release is never replaced: raise
+# engine/VERSION for a new build. The tag is not vX.Y.Z, so Promote and
+# Announce leave these releases alone, and they are never marked Latest.
+name: Horizon engine
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**', 'engine-*']
+    paths: ['engine/**', '.github/workflows/engine.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            dir: horizon-windows-x64
+            asset: horizon-windows-x64.zip
+            exe: .exe
+            # The C runtime linked in: no Visual C++ redistributable needed.
+            rustflags: -C target-feature=+crt-static
+          - os: ubuntu-22.04
+            dir: horizon-linux-x86_64
+            asset: horizon-linux-x86_64.tar.gz
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+      BIN: target/release
+    steps:
+      - name: Files as they are in git
+        run: git config --global core.autocrlf false && git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with:
+          path: ours
+          persist-credentials: false
+      - id: engine
+        run: |
+          echo "commit=$(cat ours/engine/COMMIT)" >> "$GITHUB_OUTPUT"
+          echo "HORIZON_VERSION=yazanaki-engine-$(cat ours/engine/VERSION)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          repository: horizon-rust/horizon
+          ref: ${{ steps.engine.outputs.commit }}
+          path: horizon
+          persist-credentials: false
+      - name: Our changes
+        # Committed, so the package's sources (git archive) have them too.
+        working-directory: horizon
+        run: |
+          git -c user.name=Yazanaki -c user.email=yazanaki@users.noreply.github.com am ../ours/engine/patches/*.patch
+          cp -r ../ours/engine/exporters exporters
+      - name: Rust
+        working-directory: horizon
+        run: |
+          v=$(cat tools/ci/rust-version)
+          rustup toolchain install "$v" --profile minimal --component rust-src --target wasm32-unknown-unknown
+          rustup default "$v"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: horizon
+          save-if: ${{ matrix.exe == '.exe' }}
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev cmake \
+            libxcursor-dev libxi-dev libxrandr-dev libxss-dev libxtst-dev
+      - name: The game, without Horizon's extras
+        working-directory: horizon
+        run: cargo build --release --locked --no-default-features --features audio,controllers -p horizon-game --bin horizon-client
+      - name: Its tools
+        working-directory: horizon
+        run: |
+          cargo build --release --locked -p horizon-ctl --bin horizon-ctl -p horizon-prepare --bin horizon-prepare
+          RUSTFLAGS= cargo run --locked -p cargo-horizon-mod -- wasm-std "$BIN/horizon-wasm-std.wasm"
+      - name: Package
+        working-directory: horizon
+        run: |
+          # The packager wants the dedicated server too. We ship none, and it takes half an hour to build.
+          echo none > "$BIN/horizon-server${{ matrix.exe }}"
+          cargo run --locked -p xtask -- package "$BIN/horizon-client${{ matrix.exe }}" "dist/${{ matrix.dir }}"
+          cp ../ours/engine/README.md "dist/${{ matrix.dir }}/README.md"
+          rm "dist/${{ matrix.dir }}/PLAY.txt" "dist/${{ matrix.dir }}/horizon-server${{ matrix.exe }}"
+          if [ "$RUNNER_OS" = Windows ]; then
+            python tools/ci/fetch_dxc.py "dist/${{ matrix.dir }}"
+            python tools/check_imports.py "$BIN/horizon-client.exe"
+          fi
+          cd dist
+          case "${{ matrix.asset }}" in
+            *.tar.gz) tar czf "${{ matrix.asset }}" "${{ matrix.dir }}" ;;
+            *) 7z a -tzip "${{ matrix.asset }}" "${{ matrix.dir }}" > /dev/null ;;
+          esac
+          sha256sum "${{ matrix.asset }}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The programs start
+        working-directory: horizon/dist/${{ matrix.dir }}
+        run: |
+          ./horizon-client${{ matrix.exe }} --help | grep -q -- '--resources'
+          ./horizon-prepare${{ matrix.exe }} --launch-api
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: horizon/dist/${{ matrix.asset }}
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Draft release
+        run: |
+          tag="engine-$(cat engine/VERSION)"
+          (cd files && sha256sum horizon-* | tee SHA256SUMS)
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then
+            echo "::error::$tag is published: raise engine/VERSION"; exit 1
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" files/* --clobber
+          else
+            gh release create "$tag" files/* --draft --latest=false --target "$GITHUB_SHA" \
+              --title "Horizon for the Yazanaki Client ($tag)" --notes-file engine/README.md
+          fi
+          { echo '```'; cat files/SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
