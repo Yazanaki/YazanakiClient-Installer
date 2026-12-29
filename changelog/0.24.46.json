@@ -1,0 +1,26 @@
+{
+  "version": "0.24.46",
+  "date": "2026-12-29",
+  "summary": "Horizon runs smoothly again with the minimap on, and the minimap no longer shows mobs in caves far below you.",
+  "changes": [
+    {
+      "type": "yazanaki",
+      "title": "The minimap only shows mobs that matter",
+      "points": [
+        "Mobs and players show up to 10 blocks above or below you (Height range in the Minimap settings), on the full map too.",
+        "When you are outside, everything else under open sky shows as well, at any height.",
+        "Nothing further than 8 chunks away is shown."
+      ]
+    },
+    {
+      "type": "performance",
+      "title": "No more minimap hitches in Horizon",
+      "points": [
+        "The minimap did all its work in one frame, 20 times a second. It is now spread over many frames.",
+        "The map is only drawn again after you moved a few steps, turned a rotating map or the land changed.",
+        "Saving explored land no longer holds up a frame."
+      ]
+    }
+  ],
+  "previous": []
+}
