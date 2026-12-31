@@ -1,8 +1,8 @@
-version: 0.24.46
+version: 0.24.48
 files:
-  - url: https://github.com/Yazanaki/YazanakiClient-Installer/releases/download/v0.24.46/Yazanaki-Client-Setup.exe
-    sha512: Yn2ZdE2v5tZ6HvBw6el1vqsP+8NXDz/q38cOE8GlRVDTACuatyqn3JsYAZCW22nEO/B4uAb3pamBfDx59AFdiQ==
-path: https://github.com/Yazanaki/YazanakiClient-Installer/releases/download/v0.24.46/Yazanaki-Client-Setup.exe
-sha512: Yn2ZdE2v5tZ6HvBw6el1vqsP+8NXDz/q38cOE8GlRVDTACuatyqn3JsYAZCW22nEO/B4uAb3pamBfDx59AFdiQ==
-releaseDate: '2026-12-29T20:11:12.239Z'
-yazanakiSignature: 9AG/3QpZfphOEKg6eBd9KiHJSgWiyI/hCsLF5JUbMsaliMxCcsdSGB0yBAtw62csgT81KrhTpNKvu5qz1facAg==
+  - url: https://github.com/Yazanaki/YazanakiClient-Installer/releases/download/v0.24.48/Yazanaki-Client-Setup.exe
+    sha512: OBi/M5ELeMyQantrMN35h702Hrukk/+NzY87t8TSMoPOTt75f5891R/jzWK1U73t3+kl78e9jLFiMVgfEA1ZVA==
+path: https://github.com/Yazanaki/YazanakiClient-Installer/releases/download/v0.24.48/Yazanaki-Client-Setup.exe
+sha512: OBi/M5ELeMyQantrMN35h702Hrukk/+NzY87t8TSMoPOTt75f5891R/jzWK1U73t3+kl78e9jLFiMVgfEA1ZVA==
+releaseDate: '2026-12-31T02:46:12.021Z'
+yazanakiSignature: 9St5jdRQ/hQRIXUgWD/SCPWAZ2qeb1vAvktLFlwKdU7vwnKV+XUETpwoX6zd8hQjtVgJ6Kk9NZJZZ7m9GxbmAg==
