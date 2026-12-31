@@ -1,0 +1,32 @@
+{
+  "version": "0.24.48",
+  "date": "2026-12-31",
+  "summary": "No more short freeze every 10 seconds from Streamer mode, and the HUD costs less in Horizon.",
+  "changes": [
+    {
+      "type": "performance",
+      "title": "Fewer stutters",
+      "points": [
+        "Streamer mode looked for OBS every 10 seconds and froze the game for a moment each time. It now looks in the background.",
+        "Horizon: most HUD mods are worked out 20 times a second, as in the other instances, instead of 60."
+      ]
+    }
+  ],
+  "previous": [
+    {
+      "version": "0.24.47",
+      "date": "2026-12-30",
+      "summary": "The game now always runs on the launcher's own Java, whatever Java is installed on your PC.",
+      "changes": [
+        {
+          "type": "launcher",
+          "title": "The launcher always uses its own Java",
+          "points": [
+            "Java installed on your PC (for example for coding) no longer changes how the game runs.",
+            "The right Java is downloaded once, the first time you play. A Java path you set in the launcher still comes first."
+          ]
+        }
+      ]
+    }
+  ]
+}
